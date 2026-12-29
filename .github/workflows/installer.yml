@@ -16,6 +16,23 @@ jobs:
       - uses: actions/checkout@v4
       - run: shellcheck -S warning install.sh .github/verify-install.sh
 
+  cpu-lama:
+    name: ClickHouse 26.3 berjalan tanpa AVX2
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static >/dev/null
+          curl -fsSL https://packages.clickhouse.com/deb/dists/stable/main/binary-amd64/Packages.gz | gunzip >packages
+          get() { # awalan versi
+            f=$(grep -o "pool/.*/clickhouse-common-static_$1[0-9.]*_amd64.deb" packages | sort -V | tail -1); echo "$f"
+            curl -fsSL -o "$1.deb" "https://packages.clickhouse.com/deb/$f"; dpkg-deb -x "$1.deb" "$1"
+          }
+          get 26.3. & get 26.12. & wait
+          run() { timeout 240 qemu-x86_64-static -cpu Westmere "$1/usr/bin/clickhouse" local -q "SELECT version(), sum(number) FROM numbers(100000)"; }
+          run 26.3. | grep 4999950000
+          if run 26.12.; then echo "26.12 ternyata berjalan tanpa AVX2"; exit 1; else echo "26.12 gagal tanpa AVX2 (kode $?), sesuai dugaan"; fi
+
   install:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -24,9 +41,10 @@ jobs:
       matrix:
         include:
           - { ubuntu: '20.04', db: clickhouse, access: interaktif }
+          - { ubuntu: '20.04', db: clickhouse, access: aapanel, cpu: tanpa AVX2 }
           - { ubuntu: '20.04', db: sqlite, access: direct }
           - { ubuntu: '24.04', db: clickhouse, access: aapanel }
-    name: Ubuntu ${{ matrix.ubuntu }}, ${{ matrix.db }}, ${{ matrix.access }}
+    name: Ubuntu ${{ matrix.ubuntu }}, ${{ matrix.db }}, ${{ matrix.access }} ${{ matrix.cpu }}
     steps:
       - uses: actions/checkout@v4
       - name: Siapkan server uji dengan systemd
@@ -63,12 +81,22 @@ jobs:
           curl -fs -u operator:rahasia-kantor "http://$ip:3060/" | grep '<title>NOC Kantor</title>'
           docker run --rm curlimages/curl -s -o /dev/null -w '%{http_code}' -u operator:rahasia-kantor "http://$ip:3060/api/health" | grep -x 403
 
+      - name: Pulih dari pemasangan ClickHouse yang gagal, di prosesor tanpa AVX2
+        if: matrix.cpu
+        run: |
+          # Percobaan pertama: skrip pemasangan paket versi terbaru gagal, seperti di prosesor tanpa AVX2.
+          docker exec srv bash -c 'echo "echo Illegal instruction >&2; exit 1" >/etc/default/clickhouse'
+          if docker exec -e ACCESS=aapanel -e DB=clickhouse srv bash /src/install.sh >/tmp/first.log 2>&1; then exit 1; fi
+          tail -15 /tmp/first.log; grep -q 'Illegal instruction' /tmp/first.log
+          docker exec srv dpkg-query -W -f '${Package} ${Status}\n' clickhouse-server | grep -v 'ok installed'
+          docker exec srv bash -c 'rm /etc/default/clickhouse; sed "s/ avx2//g" /proc/cpuinfo >/root/cpuinfo; mount --bind /root/cpuinfo /proc/cpuinfo; ! grep -qw avx2 /proc/cpuinfo'
       - name: Pasang tanpa pertanyaan
         if: matrix.access != 'interaktif'
         run: docker exec -e ACCESS=${{ matrix.access }} -e ROUTER_IPS=127.0.0.1 -e DB=${{ matrix.db }} srv bash /src/install.sh
       - name: Periksa hasil
         if: matrix.access != 'interaktif'
         run: |
+          if [ -n "${{ matrix.cpu }}" ]; then docker exec srv clickhouse-server --version | grep -F ' 26.3.'; docker exec srv test -f /etc/clickhouse-server/users.d/netflow-default.xml; fi
           pass=$(docker exec srv sed -n 's/^Password: //p' /root/netflow-login.txt)
           ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' srv)
           if [ ${{ matrix.access }} = direct ]; then

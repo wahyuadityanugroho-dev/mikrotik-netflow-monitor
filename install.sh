@@ -53,9 +53,16 @@ trap 'printf "\n\033[1;31mGagal pada baris %s: %s\033[0m\nPerbaiki penyebabnya, 
 trap '[[ -z $TMP ]] || rm -rf "$TMP"' EXIT
 
 apt_get() {
-  DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -qq -o DPkg::Lock::Timeout=300 \
-    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@" >/dev/null
+  local log=$TMP/apt.log
+  if ! DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -q -o DPkg::Lock::Timeout=300 \
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@" >"$log" 2>&1 </dev/null; then
+    printf '\n' >&2
+    tail -n 25 "$log" >&2
+    die "Perintah \"apt-get $*\" gagal. Penyebabnya ada pada baris di atas."
+  fi
 }
+cpu_has() { [[ $NODE_ARCH != x64 ]] || grep -qw "$1" /proc/cpuinfo; }
+pkg_ok() { [[ $(dpkg-query -W -f '${Status}' "$1" 2>/dev/null || true) == "install ok installed" ]]; }
 fetch() { curl -fsSL --retry 5 --retry-delay 2 --connect-timeout 20 "$@"; }
 read_conf() { [[ ! -f $1 ]] || sed -n "s/^$2=//p" "$1" | tail -1; }
 get_env() { read_conf "$ENV_FILE" "$1"; }
@@ -101,7 +108,10 @@ ok_name() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9\ ._\(\)-]{0,39}$ ]] || { echo "Pakai
 ok_user() { [[ $1 =~ ^[A-Za-z0-9_.@-]{1,32}$ ]] || { echo "Pakai huruf, angka, titik, garis, atau @ tanpa spasi."; return 1; }; }
 ok_days() { [[ $1 =~ ^[0-9]{1,4}$ ]] && ((10#$1 >= 1 && 10#$1 <= 3650)) || { echo "Isi angka 1 sampai 3650."; return 1; }; }
 ok_yes()  { [[ $1 =~ ^[yYtTnN]$ ]] || { echo "Jawab y atau t."; return 1; }; }
-ok_db()   { [[ $1 == clickhouse || $1 == sqlite ]] || { echo "Ketik clickhouse atau sqlite."; return 1; }; }
+ok_db() {
+  [[ $1 == clickhouse || $1 == sqlite ]] || { echo "Ketik clickhouse atau sqlite."; return 1; }
+  [[ $1 == sqlite ]] || cpu_has sse4_2 || { echo "Prosesor server ini tidak mendukung ClickHouse (tanpa SSE4.2). Ketik sqlite."; return 1; }
+}
 ok_access() {
   case $1 in
     1 | 2 | proxy | aapanel) ;;
@@ -304,11 +314,21 @@ preflight() {
 
   RAM_MB=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)
   RECOMMENDED_DB=clickhouse
-  if ((RAM_MB < 1800)) || { [[ $NODE_ARCH == x64 ]] && ! grep -qw sse4_2 /proc/cpuinfo; }; then RECOMMENDED_DB=sqlite; fi
+  if ((RAM_MB < 1800)) || ! cpu_has sse4_2; then RECOMMENDED_DB=sqlite; fi
 }
 
 install_packages() {
   say "Memasang paket dasar"
+  # Paket ClickHouse yang gagal di tengah jalan menghambat semua perintah apt berikutnya.
+  # `dpkg --remove` hanya melepas program; data dan konfigurasinya tetap ada.
+  local pkg
+  for pkg in clickhouse-server clickhouse-client; do
+    case $(dpkg-query -W -f '${Status}' "$pkg" 2>/dev/null || true) in
+      *half-configured | *half-installed | *unpacked)
+        note "Membersihkan $pkg yang gagal terpasang sebelumnya."
+        dpkg --remove --force-remove-reinstreq "$pkg" >/dev/null ;;
+    esac
+  done
   apt_get update
   apt_get install -y ca-certificates curl gnupg openssl xz-utils
   if [[ $ACCESS == direct ]]; then
@@ -341,13 +361,23 @@ install_clickhouse() {
   [[ $DB == clickhouse ]] || return 0
   say "Memasang ClickHouse (beberapa ratus MB)"
   local fresh=0 pass sha
-  if ! dpkg -s clickhouse-server &>/dev/null; then
-    fresh=1
+  # Penanda ini membuat pengamanan di bawah tetap dijalankan bila pemasangan sempat terputus.
+  local marker=$CONF/.clickhouse-baru
+  if ! pkg_ok clickhouse-server; then
+    [[ -d /var/lib/clickhouse/metadata ]] || touch "$marker"
+    # Sejak 26.6 paket resminya mewajibkan AVX2. Prosesor lama dan sebagian VM memakai LTS terakhir sebelum itu.
+    if cpu_has avx2; then
+      rm -f /etc/apt/preferences.d/netflow-clickhouse
+    else
+      printf 'Package: clickhouse-*\nPin: version 26.3.*\nPin-Priority: 1001\n' >/etc/apt/preferences.d/netflow-clickhouse
+      warn "Prosesor server ini tanpa AVX2, jadi dipasang ClickHouse 26.3 LTS. Bila ini VM, mengubah tipe CPU menjadi \"host\" memungkinkan versi terbaru."
+    fi
     fetch https://packages.clickhouse.com/rpm/lts/repodata/repomd.xml.key | gpg --batch --yes --dearmor -o /usr/share/keyrings/clickhouse-keyring.gpg
     echo "deb [signed-by=/usr/share/keyrings/clickhouse-keyring.gpg arch=$(dpkg --print-architecture)] https://packages.clickhouse.com/deb stable main" >/etc/apt/sources.list.d/clickhouse.list
     apt_get update
-    apt_get install -y clickhouse-server clickhouse-client
+    apt_get install -y --allow-downgrades clickhouse-server clickhouse-client clickhouse-common-static
   fi
+  [[ ! -f $marker ]] || fresh=1
   install -d -m 755 /etc/clickhouse-server/users.d /etc/clickhouse-server/config.d
   if ((fresh)); then
     # Hanya pada instalasi baru: kunci user default dan matikan log internal yang boros disk.
@@ -391,6 +421,7 @@ EOF
   chmod 640 /etc/clickhouse-server/users.d/netflow.xml
   systemctl enable -q clickhouse-server
   if ((fresh)); then systemctl restart clickhouse-server; else systemctl start clickhouse-server; fi
+  rm -f "$marker"
   for _ in {1..60}; do
     if curl -fs -o /dev/null -H 'X-ClickHouse-User: netflow' -H "X-ClickHouse-Key: $pass" 'http://127.0.0.1:8123/?query=SELECT%201'; then return 0; fi
     sleep 1

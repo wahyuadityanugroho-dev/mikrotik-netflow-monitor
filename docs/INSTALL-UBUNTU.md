@@ -4,6 +4,8 @@ Diuji otomatis di Ubuntu 20.04 dan 24.04 (lihat tab **Actions**). Installer bert
 
 **Kebutuhan server:** RAM 2 GB atau lebih dan ruang kosong 4 GB untuk pemasangan (di luar data flow). Pada RAM lebih kecil, installer menyarankan SQLite, yang hanya cocok untuk trafik kecil.
 
+**Prosesor:** ClickHouse 26.6 ke atas memerlukan AVX2. Bila prosesor server tidak memilikinya, installer memasang ClickHouse 26.3 LTS dan menahannya di versi itu. Pada VM Proxmox, mengubah tipe CPU menjadi `host` biasanya memunculkan AVX2.
+
 ## Pasang
 
 ```bash
