@@ -1,0 +1,38 @@
+{
+  "name": "mikrotik-netflow-monitor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Monitoring NetFlow v5/v9/IPFIX untuk router MikroTik (non-NAT)",
+  "workspaces": [
+    "frontend"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "npm run build:server && npm run build:web",
+    "build:server": "tsc -p tsconfig.json",
+    "build:web": "npm run build --workspace frontend",
+    "migrate": "node dist/migrate.js",
+    "start:collector": "node dist/collector/index.js",
+    "start:web": "node dist/api/index.js",
+    "dev:collector": "tsx watch src/collector/index.ts",
+    "dev:api": "tsx watch src/api/index.ts",
+    "dev:web": "npm run dev --workspace frontend",
+    "mock": "node dist/mock/index.js",
+    "seed": "node dist/mock/seed.js",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@clickhouse/client": "^1.26.0",
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.12.10",
+    "maxmind": "^5.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}
