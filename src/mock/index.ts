@@ -51,7 +51,7 @@ const routers = Array.from({ length: count }, (_, i) => {
   const socket = dgram.createSocket('udp4');
   if (a.host.startsWith('127.')) socket.bind(0, `127.0.0.${i + 1}`);
   socket.on('error', (e) => { console.error('Gagal mengirim:', e.message); process.exit(1); });
-  return { socket, version: cycle[i % cycle.length]!, seq: 0, packets: 0 };
+  return { socket, version: cycle[i % cycle.length]!, seq: 0, packets: { v5: 0, v9: 0, ipfix: 0 } };
 });
 
 let sent = 0, carry = 0, turn = 0, last = started;
@@ -65,12 +65,13 @@ function send(flows: RawFlow[]): void {
   const size = MAX_RECORDS[version];
   for (let i = 0; i < flows.length; i += size) {
     const chunk = flows.slice(i, i + size);
-    const tpl = r.packets < cycle!.length * 2 || r.packets % TEMPLATE_EVERY === 0;
+    // Dihitung per versi agar paket pertama tiap versi selalu membawa template.
+    const tpl = r.packets[version] % TEMPLATE_EVERY === 0;
     const msg = version === 'v5' ? encodeV5(chunk, clock, r.seq)
       : version === 'v9' ? encodeV9(chunk, clock, r.seq, tpl)
       : encodeIpfix(chunk, clock, r.seq, tpl);
     r.socket.send(msg, port, a.host);
-    r.packets++;
+    r.packets[version]++;
     r.seq += version === 'v9' ? 1 : chunk.length;
     sent += chunk.length;
   }

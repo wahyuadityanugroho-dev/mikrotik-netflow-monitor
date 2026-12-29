@@ -558,7 +558,7 @@ EOF
 
 wait_healthy() {
   local i
-  for i in {1..45}; do
+  for _ in {1..45}; do
     if systemctl is-active -q flow-collector && systemctl is-active -q flow-web \
       && curl -fs -o /dev/null "http://127.0.0.1:$WEB_PORT/api/health" \
       && [[ -n $(ss -Hlun "sport = :$UDP_PORT") ]]; then return 0; fi
