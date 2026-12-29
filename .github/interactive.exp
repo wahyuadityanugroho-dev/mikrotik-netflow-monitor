@@ -15,7 +15,7 @@ proc answer {pattern reply} {
     eof { puts "\nEOF menunggu: $pattern"; exit 1 }
   }
 }
-spawn docker exec -it -e GITHUB_TOKEN -e REF srv bash -c {cat /src/install.sh | bash}
+spawn docker exec -it -e REF srv bash -c "curl -fsSL https://raw.githubusercontent.com/$env(GITHUB_REPOSITORY)/$env(REF)/install.sh | bash"
 answer {1\. Nama aplikasi} {NOC <salah>}
 answer {Pakai 1-40 huruf} "NOC Kantor"
 answer {2\. Bagaimana} "9"

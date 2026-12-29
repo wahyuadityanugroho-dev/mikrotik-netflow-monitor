@@ -45,10 +45,10 @@ jobs:
       - name: Pasang lewat sesi interaktif (akses dari proxy di server lain)
         if: matrix.access == 'interaktif'
         env:
-          GITHUB_TOKEN: ${{ github.token }}
           REF: ${{ github.sha }}
         run: |
           sudo apt-get install -y -qq expect >/dev/null
+          docker exec srv apt-get install -y -qq curl ca-certificates >/dev/null
           docker exec -d srv bash -c 'until curl -fs http://127.0.0.1:3060/api/health; do sleep 1; done; cd /opt/netflow/current && /opt/netflow/node/bin/node dist/mock/index.js --rate 100 --duration 25'
           expect .github/interactive.exp "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' srv)"
           docker exec srv bash /root/verify.sh http://127.0.0.1:3060 operator rahasia-kantor
