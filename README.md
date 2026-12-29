@@ -12,11 +12,11 @@ MikroTik ──UDP 2055──> flow-collector ──batch insert──> ClickHou
 curl -fsSL https://raw.githubusercontent.com/wahyuadityanugroho-dev/mikrotik-netflow-monitor/main/install.sh | sudo bash
 ```
 
-Untuk Ubuntu 20.04, 22.04, dan 24.04. Installer menyiapkan Node.js, ClickHouse, Nginx dengan HTTPS dan password, serta layanan yang menyala sendiri saat boot. Jalankan perintah yang sama untuk memperbarui.
+Untuk Ubuntu 20.04, 22.04, dan 24.04. Installer menanyakan nama aplikasi, domain, cara akses (lewat aaPanel atau langsung), IP MikroTik, dan login, lalu memasang semuanya setelah Anda menyetujui ringkasannya. Jalankan perintah yang sama untuk memperbarui.
 
 Selama repositori ini private, perintahnya memerlukan token: lihat [docs/INSTALL-UBUNTU.md](docs/INSTALL-UBUNTU.md#bila-repositori-private). Panduan itu juga memuat pengaturan setelah pemasangan.
 
-Memakai aaPanel? Ikuti [docs/DEPLOY-AAPANEL.md](docs/DEPLOY-AAPANEL.md).
+Dashboard dibuka lewat reverse proxy aaPanel? Lihat [langkahnya](docs/INSTALL-UBUNTU.md#membuka-lewat-aapanel). Untuk memasang aplikasinya sendiri di dalam aaPanel dengan PM2, ikuti [docs/DEPLOY-AAPANEL.md](docs/DEPLOY-AAPANEL.md).
 
 ## Coba di komputer sendiri
 

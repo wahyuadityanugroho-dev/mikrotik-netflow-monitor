@@ -727,9 +727,9 @@ EOF
 check_flow() {
   has_tty && ((!KEEP)) && [[ -n $LOGIN_PASSWORD ]] || return 0
   confirm "Jalankan dua perintah MikroTik di atas. Periksa sekarang apakah flow sudah masuk?" y || return 0
-  local i out
+  local out
   printf '    Menunggu flow, paling lama 90 detik'
-  for i in {1..30}; do
+  for _ in {1..30}; do
     out=$(printf 'user = "%s:%s"\n' "$LOGIN_USER" "$(sed 's/[\\"]/\\&/g' <<<"$LOGIN_PASSWORD")" | curl -fs -K - "http://127.0.0.1:$WEB_PORT/api/exporters" || true)
     if [[ $out == *'"status":"online"'* ]]; then
       printf '\n\033[1;32m    Flow diterima dari: %s\033[0m\n' "$(grep -o '"exporter":"[^"]*"' <<<"$out" | cut -d'"' -f4 | paste -sd' ')"

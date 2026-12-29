@@ -47,7 +47,7 @@ jobs:
         run: |
           sudo apt-get install -y -qq expect >/dev/null
           docker exec -d srv bash -c 'until curl -fs http://127.0.0.1:3060/api/health; do sleep 1; done; cd /opt/netflow/current && /opt/netflow/node/bin/node dist/mock/index.js --rate 100 --duration 25'
-          expect .github/interactive.exp "$(docker inspect -f '{{.NetworkSettings.Gateway}}' srv)"
+          expect .github/interactive.exp "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' srv)"
           docker exec srv bash /root/verify.sh http://127.0.0.1:3060 operator rahasia-kantor
           docker exec srv grep -xE 'APP_NAME=NOC Kantor|RAW_RETENTION_DAYS=10|ALLOWED_EXPORTERS=127.0.0.1,192.0.2.1|WEB_PORT=3060|DB_DRIVER=clickhouse' /etc/netflow/netflow.env | wc -l | grep -x 5
           docker exec srv test ! -e /root/netflow-login.txt
@@ -55,7 +55,7 @@ jobs:
       - name: Port dashboard hanya menerima IP proxy
         if: matrix.access == 'interaktif'
         run: |
-          ip=$(docker inspect -f '{{.NetworkSettings.IPAddress}}' srv)
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' srv)
           curl -fs "http://$ip:3060/api/health" | grep -x '{"ok":true}'
           curl -fs -u operator:rahasia-kantor "http://$ip:3060/" | grep '<title>NOC Kantor</title>'
           docker run --rm curlimages/curl -s -o /dev/null -w '%{http_code}' -u operator:rahasia-kantor "http://$ip:3060/api/health" | grep -x 403
@@ -67,7 +67,7 @@ jobs:
         if: matrix.access != 'interaktif'
         run: |
           pass=$(docker exec srv sed -n 's/^Password: //p' /root/netflow-login.txt)
-          ip=$(docker inspect -f '{{.NetworkSettings.IPAddress}}' srv)
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' srv)
           if [ ${{ matrix.access }} = direct ]; then
             docker exec srv bash /root/verify.sh "https://$ip" noc "$pass"
             curl -s -o /dev/null -w '%{http_code}' "http://$ip/" | grep -x 301
@@ -76,7 +76,7 @@ jobs:
             docker exec srv bash -c '! command -v nginx'
           fi
           # Aplikasi dan database tidak boleh terbuka ke jaringan pada mode ini.
-          for port in 3055 8123 9000; do ! curl -s -m 3 "http://$ip:$port/"; done
+          for port in 3055 8123 9000; do if curl -s -m 3 -o /dev/null "http://$ip:$port/"; then echo "port $port terbuka"; exit 1; fi; done
 
       - name: Tes aplikasi terhadap ClickHouse sungguhan
         if: matrix.db == 'clickhouse'
@@ -103,7 +103,7 @@ jobs:
           docker restart -t 30 srv; sleep 5
           docker exec srv bash -c 'p=$(sed -n s/^WEB_PORT=//p /etc/netflow/netflow.env); for i in $(seq 60); do curl -fs http://127.0.0.1:$p/api/health && exit 0; sleep 1; done; exit 1'
       - name: Lepas
-        run: docker exec srv bash -ec 'bash /src/install.sh --uninstall; ! systemctl is-active -q flow-web; test -f /etc/netflow/netflow.env; test ! -e /opt/netflow'
+        run: docker exec srv bash -ec 'bash /src/install.sh --uninstall; if systemctl is-active -q flow-web; then exit 1; fi; test -f /etc/netflow/netflow.env; test ! -e /opt/netflow'
       - name: Log bila gagal
         if: failure()
         run: |
