@@ -19,6 +19,7 @@
     "dev:collector": "tsx watch src/collector/index.ts",
     "dev:api": "tsx watch src/api/index.ts",
     "dev:web": "npm run dev --workspace frontend",
+    "login": "node dist/login.js",
     "mock": "node dist/mock/index.js",
     "seed": "node dist/mock/seed.js",
     "typecheck": "tsc -p tsconfig.test.json",

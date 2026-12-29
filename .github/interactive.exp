@@ -1,0 +1,58 @@
+#!/usr/bin/expect -f
+# Menjalankan installer seperti pengguna sungguhan: lewat pipa, di terminal,
+# termasuk jawaban salah, mengulang pertanyaan, dan pemeriksaan flow di akhir.
+set timeout 60
+set proxy [lindex $argv 0]
+proc answer {pattern reply} {
+  expect {
+    -re $pattern { expect -re {(> |\] )$}; send -- "$reply\r" }
+    timeout { puts "\nTIMEOUT menunggu: $pattern"; exit 1 }
+    eof { puts "\nEOF menunggu: $pattern"; exit 1 }
+  }
+}
+spawn docker exec -it srv bash -c {cat /src/install.sh | bash}
+answer {1\. Nama aplikasi} {NOC <salah>}
+answer {Pakai 1-40 huruf} "NOC Kantor"
+answer {2\. Bagaimana} "9"
+answer {Ketik 1, 2, atau 3} "1"
+answer {3\. Domain} {https://netflow.kantor.lan}
+answer {Tulis domainnya saja} "netflow.kantor.lan"
+answer {4\. IP server aaPanel} ""
+answer {Wajib diisi} $proxy
+answer {5\. Port dashboard} "3060"
+answer {6\. Username} "operator"
+answer {Password dashboard} "pendek"
+answer {Minimal 8 karakter\.} "rahasia-kantor"
+answer {Ulangi password} "beda-sekali"
+answer {tidak sama} "rahasia-kantor"
+answer {Ulangi password} "rahasia-kantor"
+answer {7\. IP MikroTik} "192.168.1.999"
+answer {bukan IP yang valid} "127.0.0.1, 192.0.2.1"
+answer {8\. Port UDP} ""
+answer {9\. Prefix IP PUBLIK} "203.0.113.0/24"
+answer {10\. Database} ""
+answer {11\. Simpan data} "14"
+expect "Ringkasan"
+answer {Semua sudah benar} "t"
+answer {Ulangi pertanyaan} "y"
+answer {1\. Nama aplikasi} ""
+answer {2\. Bagaimana} ""
+answer {3\. Domain} ""
+answer {4\. IP server aaPanel} ""
+answer {5\. Port dashboard} ""
+answer {6\. Username} ""
+answer {Password dashboard} "rahasia-kantor"
+answer {Ulangi password} "rahasia-kantor"
+answer {7\. IP MikroTik} ""
+answer {8\. Port UDP} ""
+answer {9\. Prefix IP PUBLIK} ""
+answer {10\. Database} ""
+answer {11\. Simpan data} "10"
+expect "Ringkasan"
+set timeout 600
+answer {Semua sudah benar} ""
+expect { "Dashboard    https://netflow.kantor.lan" {} timeout { exit 1 } eof { exit 1 } }
+answer {apakah flow sudah masuk} "y"
+expect { "Flow diterima dari: 127.0.0.1" {} "Belum ada flow" { exit 1 } timeout { exit 1 } eof { exit 1 } }
+expect eof
+exit [lindex [wait] 3]

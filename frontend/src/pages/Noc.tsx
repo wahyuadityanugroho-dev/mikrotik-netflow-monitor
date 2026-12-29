@@ -95,8 +95,9 @@ export function Noc() {
     <div className={`min-h-dvh overflow-x-hidden bg-bg lg:h-dvh lg:overflow-hidden ${active ? '' : 'cursor-none'}`} style={{ fontSize: 'clamp(14px, 0.95vw, 40px)' }}>
       <div className="grid min-h-full gap-[0.6em] p-[0.7em] lg:h-full lg:grid-rows-[auto_minmax(0,1.35fr)_minmax(0,1fr)]" style={{ transform: `translate(${dx}px, ${dy}px)` }}>
         <header className="grid gap-[0.5em]">
-          <h1 className="sr-only">Layar NOC</h1>
+          
           <div className="flex flex-wrap items-end justify-between gap-x-[2.5em] gap-y-[0.6em]">
+            <h1 className="self-center text-[1.3em] font-semibold">{document.title}</h1>
             <dl className="flex flex-wrap gap-x-[2.5em] gap-y-[0.6em]">
               <Figure name="Masuk" value={live ? rate(live.inMbps) : '-'} />
               <Figure name="Keluar" value={live ? rate(live.outMbps) : '-'} />

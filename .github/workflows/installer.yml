@@ -3,13 +3,19 @@ name: Uji installer
 on:
   push:
     branches: [main, installer]
-    paths: [install.sh, src/**, db/**, frontend/**, tests/**, package*.json, .github/workflows/installer.yml]
+    paths: [install.sh, src/**, db/**, frontend/**, tests/**, package*.json, .github/**]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck -S warning install.sh .github/verify-install.sh
+
   install:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -17,30 +23,61 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ubuntu: '20.04', db: clickhouse }
-          - { ubuntu: '20.04', db: sqlite }
-          - { ubuntu: '24.04', db: clickhouse }
+          - { ubuntu: '20.04', db: clickhouse, access: interaktif }
+          - { ubuntu: '20.04', db: sqlite, access: direct }
+          - { ubuntu: '24.04', db: clickhouse, access: aapanel }
+    name: Ubuntu ${{ matrix.ubuntu }}, ${{ matrix.db }}, ${{ matrix.access }}
     steps:
       - uses: actions/checkout@v4
-      - name: Siapkan Ubuntu ${{ matrix.ubuntu }} dengan systemd
+      - name: Siapkan server uji dengan systemd
         run: |
-          docker build -t target - <<'EOF'
+          docker build -q -t target - <<'EOF'
           FROM ubuntu:${{ matrix.ubuntu }}
-          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv dbus iproute2 procps kmod sudo >/dev/null
+          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv dbus iproute2 iputils-ping procps kmod sudo >/dev/null
           STOPSIGNAL SIGRTMIN+3
           CMD ["/sbin/init"]
           EOF
           docker run -d --name srv --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock -v "$PWD":/src:ro target
           sleep 5
           docker exec srv systemctl is-system-running || true
-      - name: shellcheck
-        run: shellcheck -S warning install.sh
-      - name: Pasang
-        run: docker exec -e ROUTER_IPS=127.0.0.1 -e LOCAL_NETWORKS=203.0.113.0/24 -e DB=${{ matrix.db }} srv bash /src/install.sh
-      - name: Flow masuk dan tampil lewat Nginx
+          docker cp .github/verify-install.sh srv:/root/verify.sh
+
+      - name: Pasang lewat sesi interaktif (akses dari proxy di server lain)
+        if: matrix.access == 'interaktif'
         run: |
-          docker cp .github/verify-install.sh t:/tmp/verify.sh
-          docker exec srv bash /tmp/verify.sh
+          sudo apt-get install -y -qq expect >/dev/null
+          docker exec -d srv bash -c 'until curl -fs http://127.0.0.1:3060/api/health; do sleep 1; done; cd /opt/netflow/current && /opt/netflow/node/bin/node dist/mock/index.js --rate 100 --duration 25'
+          expect .github/interactive.exp "$(docker inspect -f '{{.NetworkSettings.Gateway}}' srv)"
+          docker exec srv bash /root/verify.sh http://127.0.0.1:3060 operator rahasia-kantor
+          docker exec srv grep -xE 'APP_NAME=NOC Kantor|RAW_RETENTION_DAYS=10|ALLOWED_EXPORTERS=127.0.0.1,192.0.2.1|WEB_PORT=3060|DB_DRIVER=clickhouse' /etc/netflow/netflow.env | wc -l | grep -x 5
+          docker exec srv test ! -e /root/netflow-login.txt
+          docker exec srv bash -c '! grep -rq rahasia-kantor /etc/netflow'
+      - name: Port dashboard hanya menerima IP proxy
+        if: matrix.access == 'interaktif'
+        run: |
+          ip=$(docker inspect -f '{{.NetworkSettings.IPAddress}}' srv)
+          curl -fs "http://$ip:3060/api/health" | grep -x '{"ok":true}'
+          curl -fs -u operator:rahasia-kantor "http://$ip:3060/" | grep '<title>NOC Kantor</title>'
+          docker run --rm curlimages/curl -s -o /dev/null -w '%{http_code}' -u operator:rahasia-kantor "http://$ip:3060/api/health" | grep -x 403
+
+      - name: Pasang tanpa pertanyaan
+        if: matrix.access != 'interaktif'
+        run: docker exec -e ACCESS=${{ matrix.access }} -e ROUTER_IPS=127.0.0.1 -e DB=${{ matrix.db }} srv bash /src/install.sh
+      - name: Periksa hasil
+        if: matrix.access != 'interaktif'
+        run: |
+          pass=$(docker exec srv sed -n 's/^Password: //p' /root/netflow-login.txt)
+          ip=$(docker inspect -f '{{.NetworkSettings.IPAddress}}' srv)
+          if [ ${{ matrix.access }} = direct ]; then
+            docker exec srv bash /root/verify.sh "https://$ip" noc "$pass"
+            curl -s -o /dev/null -w '%{http_code}' "http://$ip/" | grep -x 301
+          else
+            docker exec srv bash /root/verify.sh http://127.0.0.1:3055 noc "$pass"
+            docker exec srv bash -c '! command -v nginx'
+          fi
+          # Aplikasi dan database tidak boleh terbuka ke jaringan pada mode ini.
+          for port in 3055 8123 9000; do ! curl -s -m 3 "http://$ip:$port/"; done
+
       - name: Tes aplikasi terhadap ClickHouse sungguhan
         if: matrix.db == 'clickhouse'
         run: |
@@ -50,17 +87,23 @@ jobs:
             export PATH=/opt/netflow/node/bin:$PATH CLICKHOUSE_USER=netflow_ci CLICKHOUSE_PASSWORD=$(sed -n s/^CLICKHOUSE_PASSWORD=//p /etc/netflow/netflow.env)
             cp -r /src /tmp/ci && cd /tmp/ci && npm ci --no-audit --no-fund >/dev/null
             TEST_DB=clickhouse npm test'
-      - name: Jalankan ulang (pembaruan) mempertahankan data dan password
+      - name: Pembaruan mempertahankan data, pengaturan, dan login
         run: |
           docker exec srv bash -ec '
-            cp /root/netflow-login.txt /tmp/login; cp /etc/netflow/netflow.env /tmp/env
-            bash /src/install.sh >/tmp/second.log || { cat /tmp/second.log; exit 1; }
-            cmp /root/netflow-login.txt /tmp/login; cmp /etc/netflow/netflow.env /tmp/env
+            cp /etc/netflow/netflow.env /tmp/env
+            query() { if [ -f /var/lib/netflow/netflow.db ]; then /opt/netflow/node/bin/node -e "console.log(new (require(\"node:sqlite\").DatabaseSync)(\"/var/lib/netflow/netflow.db\").prepare(\"select count(*) n from flows\").get().n)"; else curl -fs -H "X-ClickHouse-User: netflow" -H "X-ClickHouse-Key: $(sed -n s/^CLICKHOUSE_PASSWORD=//p /etc/netflow/netflow.env)" "http://127.0.0.1:8123/?query=SELECT%20count()%20FROM%20netflow.flows"; fi; }
+            before=$(query)
+            bash /src/install.sh </dev/null >/tmp/second.log 2>&1 || { cat /tmp/second.log; exit 1; }
+            diff /etc/netflow/netflow.env /tmp/env >/dev/null
             systemctl is-active flow-collector flow-web
-            curl -fs http://127.0.0.1:3055/api/exporters | grep 127.0.0.1
-            curl -fs "http://127.0.0.1:3055/api/flows?window=3600&limit=1" | grep -v "\"flows\":0"'
+            echo "baris sebelum=$before sesudah=$(query)"; [ "$before" -gt 0 ] && [ "$before" = "$(query)" ]
+            ls /opt/netflow/releases | wc -l | grep -x 2'
+      - name: Menyala lagi setelah reboot
+        run: |
+          docker restart -t 30 srv; sleep 5
+          docker exec srv bash -c 'p=$(sed -n s/^WEB_PORT=//p /etc/netflow/netflow.env); for i in $(seq 60); do curl -fs http://127.0.0.1:$p/api/health && exit 0; sleep 1; done; exit 1'
       - name: Lepas
-        run: docker exec srv bash -ec 'bash /src/install.sh --uninstall; ! systemctl is-active -q flow-web; test -f /etc/netflow/netflow.env; nginx -t'
+        run: docker exec srv bash -ec 'bash /src/install.sh --uninstall; ! systemctl is-active -q flow-web; test -f /etc/netflow/netflow.env; test ! -e /opt/netflow'
       - name: Log bila gagal
         if: failure()
         run: |

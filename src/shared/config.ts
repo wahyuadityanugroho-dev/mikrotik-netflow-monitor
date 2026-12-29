@@ -62,7 +62,12 @@ export const config = {
   ),
   platformsFile: file('PLATFORMS_FILE', './config/platforms.json'),
   asnDbFile: file('ASN_DB_FILE', './data/GeoLite2-ASN.mmdb'),
+  appName: str('APP_NAME', 'NetFlow Monitor'),
   web: {
+    /** user:salt:hash dari `npm run login`; kosong = tanpa login. */
+    auth: str('WEB_AUTH', ''),
+    /** IP/CIDR yang boleh terhubung; kosong = semua. Loopback selalu boleh. */
+    allowedIps: list('WEB_ALLOWED_IPS', ''),
     host: str('WEB_HOST', '127.0.0.1'),
     port: int('WEB_PORT', 3055, 1, 65535),
   },

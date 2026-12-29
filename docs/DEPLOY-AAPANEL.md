@@ -148,22 +148,19 @@ Aplikasi tidak perlu didaftarkan lagi di menu *Node project* aaPanel. Pilih sala
 
 ## 6. Nginx reverse proxy dan password
 
-Dashboard **tidak punya login sendiri** dan berisi riwayat koneksi pelanggan. Lindungi di Nginx.
-
-1. **Website > Add site**: domain `flow.example.net`, PHP `Static`, tanpa database.
-2. Buat berkas password:
+1. Buat login dashboard. Perintah ini meminta password, lalu mencetak satu baris:
 
 ```bash
-mkdir -p /www/server/pass
-printf 'noc:%s\n' "$(openssl passwd -apr1)" > /www/server/pass/netflow.pass
-chown root:www /www/server/pass/netflow.pass && chmod 640 /www/server/pass/netflow.pass
+cd /www/wwwroot/netflow
+read -rsp 'Password: ' P; printf %s "$P" | npm run -s login -- noc; unset P
 ```
 
-3. Buka **Website > flow.example.net > Config** dan tempel isi [`deploy/nginx-aapanel.conf`](../deploy/nginx-aapanel.conf) ke dalam blok `server { }`. Bila sudah ada `location /` atau `location ^~ /`, hapus agar tidak ganda.
-4. Simpan, lalu uji: `nginx -t`.
+2. Tempel hasilnya sebagai `WEB_AUTH=` di `.env`, lalu `pm2 restart flow-web`.
+3. **Website > Add site**: domain `flow.example.net`, PHP `Static`, tanpa database.
+4. Buka situs itu > **Reverse proxy > Add**: Target URL `http://127.0.0.1:3055`, Sent domain `$host`, cache mati. Alternatifnya, tempel [`deploy/nginx-aapanel.conf`](../deploy/nginx-aapanel.conf) di **Config**.
 5. **SSL > Let's Encrypt**: terbitkan sertifikat dan aktifkan *Force HTTPS*. HTTPS juga syarat untuk memasang PWA dan mencegah layar NOC tertidur.
 
-Live feed memakai SSE, bukan WebSocket. Yang penting adalah `proxy_buffering off` di `/api/live`; header WebSocket tersedia sebagai komentar di berkas yang sama.
+Jangan mengaktifkan *Access restriction* (password) aaPanel di situs yang sama; dua login akan saling menimpa.
 
 ## 7. Firewall
 
@@ -240,4 +237,4 @@ pm2 reload ecosystem.config.js
 | Volume dua kali lipat | Dua router di jalur yang sama mengirim flow. Pilih satu router di filter. |
 | Log "Buffer UDP dibatasi kernel" | Terapkan `99-netflow.conf` (langkah 5), lalu `pm2 restart flow-collector`. |
 | Log "Buffer penuh, flow dibuang" | Database mati atau terlalu lambat. Periksa `systemctl status clickhouse-server`. |
-| Bacaan langsung di header tidak muncul | `proxy_buffering off` belum aktif untuk `/api/live`. |
+| Bacaan langsung di header tidak muncul | Matikan cache di pengaturan Reverse proxy. |

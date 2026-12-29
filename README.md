@@ -6,21 +6,17 @@ Dashboard NetFlow v5, NetFlow v9, dan IPFIX untuk router MikroTik tanpa NAT (cor
 MikroTik ──UDP 2055──> flow-collector ──batch insert──> ClickHouse / SQLite <──baca── flow-web ──> Nginx ──> browser
 ```
 
-## Deploy ke server (Ubuntu + aaPanel)
+## Pasang di server Ubuntu, satu perintah
 
-**Panduan lengkap: [docs/DEPLOY-AAPANEL.md](docs/DEPLOY-AAPANEL.md)**
+```bash
+curl -fsSL https://raw.githubusercontent.com/wahyuadityanugroho-dev/mikrotik-netflow-monitor/main/install.sh | sudo bash
+```
 
-1. [Siapkan Node.js dan PM2](docs/DEPLOY-AAPANEL.md#1-siapkan-nodejs-dan-pm2)
-2. [Pasang ClickHouse](docs/DEPLOY-AAPANEL.md#2-pasang-clickhouse)
-3. [Pasang aplikasi dan isi `.env`](docs/DEPLOY-AAPANEL.md#3-pasang-aplikasi)
-4. [Pasang database ASN](docs/DEPLOY-AAPANEL.md#4-database-asn-disarankan)
-5. [Jalankan dengan PM2](docs/DEPLOY-AAPANEL.md#5-jalankan-dengan-pm2)
-6. [Nginx reverse proxy, password, dan SSL](docs/DEPLOY-AAPANEL.md#6-nginx-reverse-proxy-dan-password)
-7. [Buka firewall hanya untuk IP router](docs/DEPLOY-AAPANEL.md#7-firewall)
-8. [Konfigurasi MikroTik](docs/DEPLOY-AAPANEL.md#8-konfigurasi-mikrotik-routeros-v7)
-9. [Verifikasi UDP masuk](docs/DEPLOY-AAPANEL.md#9-verifikasi-udp-masuk)
+Untuk Ubuntu 20.04, 22.04, dan 24.04. Installer menyiapkan Node.js, ClickHouse, Nginx dengan HTTPS dan password, serta layanan yang menyala sendiri saat boot. Jalankan perintah yang sama untuk memperbarui.
 
-Berkas pendukung: [`deploy/nginx-aapanel.conf`](deploy/nginx-aapanel.conf), [`ecosystem.config.js`](ecosystem.config.js), [`.env.example`](.env.example).
+Selama repositori ini private, perintahnya memerlukan token: lihat [docs/INSTALL-UBUNTU.md](docs/INSTALL-UBUNTU.md#bila-repositori-private). Panduan itu juga memuat pengaturan setelah pemasangan.
+
+Memakai aaPanel? Ikuti [docs/DEPLOY-AAPANEL.md](docs/DEPLOY-AAPANEL.md).
 
 ## Coba di komputer sendiri
 
@@ -69,6 +65,7 @@ Yang disimpan offline hanya kerangka aplikasi. Data trafik tidak pernah di-cache
 ```
 config/platforms.json     pemetaan ASN dan prefix ke nama platform
 db/{clickhouse,sqlite}/   skema database
+install.sh                installer Ubuntu
 deploy/                   Nginx untuk aaPanel, sysctl
 ecosystem.config.js       PM2: flow-collector dan flow-web
 src/collector/            listener UDP, parser, batch insert

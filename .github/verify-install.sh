@@ -1,28 +1,29 @@
 #!/usr/bin/env bash
-# Dijalankan di dalam container uji: kirim flow tiruan, lalu baca lewat HTTPS + password.
+# Dijalankan di dalam server uji: kirim flow tiruan, lalu pastikan semuanya tersimpan.
+#   verify-install.sh <url> <user> <password>
 set -euo pipefail
 export PATH=/opt/netflow/node/bin:$PATH
-pass=$(sed -n 's/^Password: //p' /root/netflow-login.txt)
-web() { curl -fsk -u "noc:$pass" "https://127.0.0.1$1" -H "Host: $(hostname -I | awk '{print $1}')"; }
+url=$1 login="$2:$3"
+web() { curl -fsk -u "$login" "$url$1"; }
+total() { web "/api/flows?window=7200&limit=1&_=$RANDOM" | node -pe 'JSON.parse(require("fs").readFileSync(0)).totals.flows'; }
+code() { curl -sk -o /dev/null -w '%{http_code}' "$@"; }
 
 systemctl is-enabled flow-collector flow-web
-(cd /opt/netflow/current && node dist/mock/index.js --rate 2000 --duration 10 --version mix) | tee /tmp/mock.log
+while pgrep -f dist/mock/index.js >/dev/null; do sleep 1; done
+sleep 4
+before=$(total)
+(cd /opt/netflow/current && COLLECTOR_PORT=$(sed -n 's/^COLLECTOR_PORT=//p' /etc/netflow/netflow.env) node dist/mock/index.js --rate 2000 --duration 10 --version mix) | tee /tmp/mock.log
 sent=$(sed -n 's/^Selesai: \([0-9]*\) .*/\1/p' /tmp/mock.log)
 sleep 13
-stored=$(web '/api/flows?window=3600&limit=1' | node -pe 'JSON.parse(require("fs").readFileSync(0)).totals.flows')
+stored=$(($(total) - before))
 echo "terkirim=$sent tersimpan=$stored"
 [[ $sent -gt 0 && $sent == "$stored" ]]
 
-web /api/exporters | node -e 'const [e]=JSON.parse(require("fs").readFileSync(0));console.log(e);if(e.status!=="online"||e.flows!=='"$sent"'||e.parse_errors)process.exit(1)'
-web '/api/overview?range=15m' >/dev/null
-web /noc | grep -q '<div id="root">'
-timeout 8 curl -skN -u "noc:$pass" https://127.0.0.1/api/live | grep -m1 '^data:'
-
-code() { curl -sk -o /dev/null -w '%{http_code}' "$@"; }
-[[ $(code https://127.0.0.1/) == 401 ]]
-[[ $(code https://127.0.0.1/manifest.webmanifest) == 200 ]]
-[[ $(code https://127.0.0.1/icons/icon-192.png) == 200 ]]
-[[ $(code http://127.0.0.1/ -H "Host: $(hostname -I | awk '{print $1}')") == 301 ]]
-# Database dan API tidak boleh terbuka ke jaringan.
-ss -Hltn | awk '{print $4}' | grep -E ':(3055|8123|9000)$' | { ! grep -vE '^(127\.0\.0\.1|\[::1\]):'; }
+web /api/exporters | node -e 'const l=JSON.parse(require("fs").readFileSync(0));console.log(l);if(l[0].status!=="online"||l[0].parse_errors)process.exit(1)'
+for r in 15m 1h 6h 24h 7d; do web "/api/overview?range=$r" >/dev/null; web "/api/platforms?range=$r" >/dev/null; done
+web /noc | grep '<title>'
+timeout 8 curl -skN -u "$login" "$url/api/live" | grep -m1 '^data:'
+[[ $(code "$url/") == 401 ]]
+[[ $(code -u "$2:salah-semua" "$url/api/exporters") == 401 ]]
+[[ $(code "$url/api/health") == 200 && $(code "$url/manifest.webmanifest") == 200 && $(code "$url/icons/icon-192.png") == 200 ]]
 echo OK

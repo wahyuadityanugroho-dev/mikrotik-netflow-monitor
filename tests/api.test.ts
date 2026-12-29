@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import type { FastifyInstance } from 'fastify';
+import { hashLogin } from '../src/api/access';
 import { Queries } from '../src/api/queries';
 import { buildServer, csvCell } from '../src/api/server';
 import { Batcher } from '../src/collector/batcher';
@@ -125,7 +126,7 @@ test('CSV, exporter, filter, dan live', async () => {
   const [e] = (await get('/api/exporters')).body;
   assert.deepEqual([e.exporter, e.status, e.first_seen], ['192.0.2.1', 'online', 1_700_000_000]);
   assert.deepEqual((await get('/api/filters')).body.interfaces, [1, 3, 4]);
-  assert.equal((await get('/api/health')).body.exportersOnline, 1);
+  assert.deepEqual((await get('/api/health')).body, { ok: true });
   assert.equal((await get('/api/tidak-ada')).status, 404);
 });
 
@@ -151,4 +152,33 @@ test('UI: berkas ber-hash di-cache lama, sisanya selalu dicek ulang', { skip: !e
   assert.equal((await cc('/assets/versi-lama.js'))[0], 404);
   const manifest = (await app.inject('/manifest.webmanifest')).json();
   for (const i of manifest.icons) assert.equal((await cc(i.src))[0], 200, i.src);
+});
+
+test('login, pembatasan IP, dan nama aplikasi', async () => {
+  const appName = 'NOC "Kantor" <1>';
+  const s = await buildServer(new Queries(db, enricher, () => platforms), { appName, auth: await hashLogin('noc', 'rahasia-123'), allowedIps: ['192.0.2.10'] });
+  const basic = (p: string) => ({ authorization: `Basic ${Buffer.from(`noc:${p}`).toString('base64')}` });
+  const code = async (url: string, headers = {}, remoteAddress = '192.0.2.10') => (await s.inject({ url, headers, remoteAddress })).statusCode;
+  try {
+    assert.equal(await code('/api/exporters'), 401);
+    assert.equal(await code('/api/exporters', basic('salah')), 401);
+    assert.equal(await code('/api/exporters', basic('rahasia-123')), 200);
+    assert.equal(await code('/api/exporters', basic('rahasia-123')), 200, 'dari cache');
+    assert.equal(await code('/api/health'), 200);
+    assert.equal(await code('/api/healthx'), 401);
+    // IP lain ditolak walaupun password benar dan mengaku lewat X-Forwarded-For.
+    assert.equal(await code('/api/exporters', { ...basic('rahasia-123'), 'x-forwarded-for': '192.0.2.10' }, '192.0.2.99'), 403);
+    assert.equal(await code('/api/exporters', basic('rahasia-123'), '127.0.0.1'), 200);
+    // Tebakan beruntun diblokir per klien di balik proxy, tanpa mengunci klien lain.
+    const from = (ip: string, p: string) => code('/api/exporters', { ...basic(p), 'x-forwarded-for': ip });
+    for (let i = 0; i < 20; i++) await from('198.51.100.7', 'salah');
+    assert.equal(await from('198.51.100.7', 'rahasia-123'), 429);
+    assert.equal(await from('198.51.100.8', 'rahasia-123'), 200);
+    if (existsSync(path.join(ROOT, 'frontend/dist/index.html'))) {
+      assert.match((await s.inject({ url: '/noc', headers: basic('rahasia-123') })).body, /<title>NOC &#34;Kantor&#34; &#60;1&#62;<\/title>/);
+      assert.equal((await s.inject('/manifest.webmanifest')).json().name, appName);
+    }
+  } finally { await s.close(); }
+  await assert.rejects(hashLogin('noc', 'pendek'));
+  await assert.rejects(buildServer(new Queries(db, enricher, () => platforms), { appName, auth: 'rusak', allowedIps: [] }));
 });

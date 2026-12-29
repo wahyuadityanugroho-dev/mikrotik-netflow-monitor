@@ -4,6 +4,8 @@ import { decimal, rate } from '../lib/format';
 import { enterFullscreen } from '../lib/wall';
 import { useSettings, type RefreshKey } from '../lib/settings';
 
+/** Judul halaman diisi server dari APP_NAME. */
+const APP_NAME = document.title;
 const NAV = [['/', 'Overview'], ['/platforms', 'Popular Platforms'], ['/flows', 'Flow Explorer'], ['/exporters', 'Exporter']] as const;
 const REFRESH_OPTIONS: [RefreshKey, string][] = [['5s', 'Tiap 5 detik'], ['15s', 'Tiap 15 detik'], ['1m', 'Tiap 1 menit'], ['paused', 'Dijeda']];
 
@@ -32,7 +34,7 @@ export function Layout() {
     <>
       <header className="border-b border-line bg-panel">
         <div className="mx-auto flex max-w-[1800px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2">
-          <span className="text-base font-semibold">NetFlow Monitor</span>
+          <span className="text-base font-semibold">{APP_NAME}</span>
           <nav aria-label="Halaman" className="-mx-2 flex max-w-full overflow-x-auto">
             {NAV.map(([to, text]) => (
               <NavLink key={to} to={to} end={to === '/'}
