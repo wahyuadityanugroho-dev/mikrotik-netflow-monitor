@@ -1,0 +1,68 @@
+name: Uji installer
+
+on:
+  push:
+    branches: [main, installer]
+    paths: [install.sh, src/**, db/**, frontend/**, tests/**, package*.json, .github/workflows/installer.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ubuntu: '20.04', db: clickhouse }
+          - { ubuntu: '20.04', db: sqlite }
+          - { ubuntu: '24.04', db: clickhouse }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Siapkan Ubuntu ${{ matrix.ubuntu }} dengan systemd
+        run: |
+          docker build -t target - <<'EOF'
+          FROM ubuntu:${{ matrix.ubuntu }}
+          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv dbus iproute2 procps kmod sudo >/dev/null
+          STOPSIGNAL SIGRTMIN+3
+          CMD ["/sbin/init"]
+          EOF
+          docker run -d --name t --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock -v "$PWD":/src:ro target
+          sleep 5
+          docker exec t systemctl is-system-running || true
+      - name: shellcheck
+        run: shellcheck -S warning install.sh
+      - name: Pasang
+        run: docker exec -e ROUTER_IPS=127.0.0.1 -e LOCAL_NETWORKS=203.0.113.0/24 -e DB=${{ matrix.db }} t bash /src/install.sh
+      - name: Flow masuk dan tampil lewat Nginx
+        run: |
+          docker cp .github/verify-install.sh t:/tmp/verify.sh
+          docker exec t bash /tmp/verify.sh
+      - name: Tes aplikasi terhadap ClickHouse sungguhan
+        if: matrix.db == 'clickhouse'
+        run: |
+          docker exec t bash -ec '
+            sed "s/netflow>/netflow_ci>/g; s/ON netflow\.\*/ON netflow_test.*/" /etc/clickhouse-server/users.d/netflow.xml > /etc/clickhouse-server/users.d/ci.xml
+            chown clickhouse:clickhouse /etc/clickhouse-server/users.d/ci.xml; sleep 5
+            export PATH=/opt/netflow/node/bin:$PATH CLICKHOUSE_USER=netflow_ci CLICKHOUSE_PASSWORD=$(sed -n s/^CLICKHOUSE_PASSWORD=//p /etc/netflow/netflow.env)
+            cp -r /src /tmp/ci && cd /tmp/ci && npm ci --no-audit --no-fund >/dev/null
+            TEST_DB=clickhouse npm test'
+      - name: Jalankan ulang (pembaruan) mempertahankan data dan password
+        run: |
+          docker exec t bash -ec '
+            cp /root/netflow-login.txt /tmp/login; cp /etc/netflow/netflow.env /tmp/env
+            bash /src/install.sh >/tmp/second.log || { cat /tmp/second.log; exit 1; }
+            cmp /root/netflow-login.txt /tmp/login; cmp /etc/netflow/netflow.env /tmp/env
+            systemctl is-active flow-collector flow-web
+            curl -fs http://127.0.0.1:3055/api/exporters | grep 127.0.0.1
+            curl -fs "http://127.0.0.1:3055/api/flows?window=3600&limit=1" | grep -v "\"flows\":0"'
+      - name: Lepas
+        run: docker exec t bash -ec 'bash /src/install.sh --uninstall; ! systemctl is-active -q flow-web; test -f /etc/netflow/netflow.env; nginx -t'
+      - name: Log bila gagal
+        if: failure()
+        run: |
+          docker exec t journalctl -u flow-collector -u flow-web -u nginx -u clickhouse-server -n 80 --no-pager || true
+          docker exec t tail -40 /var/log/clickhouse-server/clickhouse-server.err.log || true
