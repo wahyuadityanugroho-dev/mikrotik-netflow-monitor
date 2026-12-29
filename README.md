@@ -6,6 +6,22 @@ Dashboard NetFlow v5, NetFlow v9, dan IPFIX untuk router MikroTik tanpa NAT (cor
 MikroTik ──UDP 2055──> flow-collector ──batch insert──> ClickHouse / SQLite <──baca── flow-web ──> Nginx ──> browser
 ```
 
+## Deploy ke server (Ubuntu + aaPanel)
+
+**Panduan lengkap: [docs/DEPLOY-AAPANEL.md](docs/DEPLOY-AAPANEL.md)**
+
+1. [Siapkan Node.js dan PM2](docs/DEPLOY-AAPANEL.md#1-siapkan-nodejs-dan-pm2)
+2. [Pasang ClickHouse](docs/DEPLOY-AAPANEL.md#2-pasang-clickhouse)
+3. [Pasang aplikasi dan isi `.env`](docs/DEPLOY-AAPANEL.md#3-pasang-aplikasi)
+4. [Pasang database ASN](docs/DEPLOY-AAPANEL.md#4-database-asn-disarankan)
+5. [Jalankan dengan PM2](docs/DEPLOY-AAPANEL.md#5-jalankan-dengan-pm2)
+6. [Nginx reverse proxy, password, dan SSL](docs/DEPLOY-AAPANEL.md#6-nginx-reverse-proxy-dan-password)
+7. [Buka firewall hanya untuk IP router](docs/DEPLOY-AAPANEL.md#7-firewall)
+8. [Konfigurasi MikroTik](docs/DEPLOY-AAPANEL.md#8-konfigurasi-mikrotik-routeros-v7)
+9. [Verifikasi UDP masuk](docs/DEPLOY-AAPANEL.md#9-verifikasi-udp-masuk)
+
+Berkas pendukung: [`deploy/nginx-aapanel.conf`](deploy/nginx-aapanel.conf), [`ecosystem.config.js`](ecosystem.config.js), [`.env.example`](.env.example).
+
 ## Coba di komputer sendiri
 
 Butuh Node.js 22.13 atau lebih baru. SQLite sudah bawaan Node, jadi tidak perlu memasang database.
@@ -20,8 +36,6 @@ npm run mock              # terminal 3, pengirim flow tiruan
 ```
 
 Rentang 24h dan 7d dapat diisi riwayat tiruan dengan `npm run seed -- --hours 168 --rate 4 --yes`. Perintah ini menulis ke database aktif, jadi jangan dipakai di produksi.
-
-Untuk server, ikuti [docs/DEPLOY-AAPANEL.md](docs/DEPLOY-AAPANEL.md).
 
 ## Layar NOC 24 jam
 

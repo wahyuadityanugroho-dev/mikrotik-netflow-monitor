@@ -55,7 +55,32 @@ Bila muncul `Not enough privileges`, aktifkan dulu `<access_management>1</access
 
 ## 3. Pasang aplikasi
 
-Clone repositori ini ke `/www/wwwroot/netflow` (atau unggah foldernya tanpa `node_modules`, `dist`, `data`), lalu:
+Repositori ini private, jadi server butuh izin baca. Buat *deploy key* khusus server ini:
+
+```bash
+apt-get install -y git
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
+ssh-keygen -t ed25519 -f ~/.ssh/netflow_deploy -N "" -C "netflow-server"
+cat >> ~/.ssh/config <<'EOF'
+Host github-netflow
+    HostName github.com
+    User git
+    IdentityFile ~/.ssh/netflow_deploy
+    IdentitiesOnly yes
+EOF
+chmod 600 ~/.ssh/config
+cat ~/.ssh/netflow_deploy.pub
+```
+
+Salin baris yang tampil ke GitHub: **Settings** repositori > **Deploy keys** > **Add deploy key**. Biarkan *Allow write access* tidak dicentang. Lalu:
+
+```bash
+git clone git@github-netflow:wahyuadityanugroho-dev/mikrotik-netflow-monitor.git /www/wwwroot/netflow
+```
+
+Tanpa Git, unggah folder proyek lewat **Files** di aaPanel, tanpa `node_modules`, `dist`, `data`, dan `.env`.
+
+Kemudian pasang dan bangun:
 
 ```bash
 cd /www/wwwroot/netflow
