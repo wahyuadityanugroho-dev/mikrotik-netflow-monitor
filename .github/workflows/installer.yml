@@ -29,9 +29,11 @@ jobs:
             curl -fsSL -o "$1.deb" "https://packages.clickhouse.com/deb/$f"; dpkg-deb -x "$1.deb" "$1"
           }
           get 26.3. & get 26.12. & wait
-          run() { timeout 240 qemu-x86_64 -cpu Westmere "$1/usr/bin/clickhouse" local -q "SELECT version(), sum(number) FROM numbers(100000)"; }
-          run 26.3. | grep 4999950000
-          if run 26.12.; then echo "26.12 ternyata berjalan tanpa AVX2"; exit 1; else echo "26.12 gagal tanpa AVX2 (kode $?), sesuai dugaan"; fi
+          # Pakai pustaka Ubuntu 20.04: glibc di mesin uji sendiri sudah mewajibkan AVX2.
+          mkdir focal && docker export "$(docker create ubuntu:20.04)" | tar -xf - -C focal --exclude="dev/*"
+          run() { timeout 240 qemu-x86_64 -L "$PWD/focal" -cpu "$2" "$1/usr/bin/clickhouse" local -q "SELECT version(), sum(number) FROM numbers(100000)"; }
+          for cpu in Westmere IvyBridge; do run 26.3. $cpu | grep 4999950000; done
+          if run 26.12. IvyBridge; then echo "26.12 ternyata berjalan tanpa AVX2"; exit 1; else echo "26.12 IvyBridge gagal tanpa AVX2 (kode $?), sesuai dugaan"; fi
 
   install:
     runs-on: ubuntu-latest
