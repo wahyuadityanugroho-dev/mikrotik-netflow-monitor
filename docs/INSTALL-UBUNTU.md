@@ -6,23 +6,13 @@ Diuji otomatis di Ubuntu 20.04 dan 24.04 (lihat tab **Actions**). Installer bert
 
 ## Pasang
 
-### Bila repositori public
-
 ```bash
 curl -fsSL https://raw.githubusercontent.com/wahyuadityanugroho-dev/mikrotik-netflow-monitor/main/install.sh | sudo bash
 ```
 
-### Bila repositori private
+Bila `curl` belum ada: `sudo apt-get update && sudo apt-get install -y curl`.
 
-Server perlu token baca. Buat di GitHub: **Settings > Developer settings > Fine-grained tokens**, pilih repositori ini saja, izin **Contents: Read-only**. Lalu tempel satu baris ini dan masukkan token saat diminta (tidak tampil di layar):
-
-```bash
-read -rsp 'Token GitHub: ' GITHUB_TOKEN; export GITHUB_TOKEN; curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" https://raw.githubusercontent.com/wahyuadityanugroho-dev/mikrotik-netflow-monitor/main/install.sh | sudo --preserve-env=GITHUB_TOKEN bash
-```
-
-Token tidak disimpan di server oleh installer.
-
-### Dari folder yang sudah diunggah
+Atau dari salinan repositori yang sudah ada di server:
 
 ```bash
 sudo bash install.sh

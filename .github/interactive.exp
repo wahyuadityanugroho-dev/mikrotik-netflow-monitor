@@ -2,7 +2,6 @@
 # Menjalankan installer seperti pengguna sungguhan: lewat pipa, di terminal,
 # termasuk jawaban salah, mengulang pertanyaan, dan pemeriksaan flow di akhir.
 set timeout 60
-exp_internal -f /tmp/expect.log 0
 set proxy [lindex $argv 0]
 proc answer {pattern reply} {
   expect {
@@ -57,8 +56,18 @@ answer {11\. Simpan data} "10"
 expect "Ringkasan"
 set timeout 600
 answer {Semua sudah benar} ""
-expect { "Dashboard    https://netflow.kantor.lan" {} timeout { exit 1 } eof { exit 1 } }
+# Daftar pilihan harus diawali baris baru; satu baris dianggap teks biasa oleh expect.
+expect {
+  "Dashboard    https://netflow.kantor.lan" {}
+  timeout { exit 1 }
+  eof { exit 1 }
+}
 answer {apakah flow sudah masuk} "y"
-expect { "Flow diterima dari: 127.0.0.1" {} -re {(Belum ada flow|tidak bisa dibaca)[^\n]*\n} { exit 1 } timeout { exit 1 } eof { exit 1 } }
+expect {
+  "Flow diterima dari: 127.0.0.1" {}
+  -re {(Belum ada flow|tidak bisa dibaca)[^\n]*\n} { exit 1 }
+  timeout { exit 1 }
+  eof { exit 1 }
+}
 expect eof
 exit [lindex [wait] 3]

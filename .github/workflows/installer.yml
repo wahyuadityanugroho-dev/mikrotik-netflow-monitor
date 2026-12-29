@@ -113,7 +113,6 @@ jobs:
       - name: Log bila gagal
         if: failure()
         run: |
-          tail -c 6000 /tmp/expect.log 2>/dev/null || true
           docker exec srv systemctl --failed --no-pager || true
           docker exec srv journalctl -u flow-collector -u flow-web -u nginx -u clickhouse-server -n 80 --no-pager || true
           docker exec srv tail -40 /var/log/clickhouse-server/clickhouse-server.err.log || true
