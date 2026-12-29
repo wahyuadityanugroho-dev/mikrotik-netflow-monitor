@@ -2,10 +2,16 @@
 # Menjalankan installer seperti pengguna sungguhan: lewat pipa, di terminal,
 # termasuk jawaban salah, mengulang pertanyaan, dan pemeriksaan flow di akhir.
 set timeout 60
+exp_internal -f /tmp/expect.log 0
 set proxy [lindex $argv 0]
 proc answer {pattern reply} {
   expect {
-    -re $pattern { expect -re {(> |\] )$}; send -- "$reply\r" }
+    -re $pattern {
+      expect {
+        -re {(> |\] )$} { puts -nonewline stderr "[clock format [clock seconds] -format %T] menjawab: $pattern\n"; send -- "$reply\r" }
+        timeout { puts "\nTIMEOUT menunggu isian: $pattern"; exit 1 }
+      }
+    }
     timeout { puts "\nTIMEOUT menunggu: $pattern"; exit 1 }
     eof { puts "\nEOF menunggu: $pattern"; exit 1 }
   }

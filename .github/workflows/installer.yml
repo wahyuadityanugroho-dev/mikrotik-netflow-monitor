@@ -103,12 +103,17 @@ jobs:
             ls /opt/netflow/releases | wc -l | grep -x 2'
       - name: Menyala lagi setelah reboot
         run: |
-          docker restart -t 30 srv; sleep 5
+          # Boot sungguhan dari disk yang sama; `docker restart` membuat cgroup jadi read-only.
+          docker stop -t 30 srv && docker commit srv disk >/dev/null && docker rm srv >/dev/null
+          docker run -d --name srv --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock -v "$PWD":/src:ro disk
+          sleep 5
           docker exec srv bash -c 'p=$(sed -n s/^WEB_PORT=//p /etc/netflow/netflow.env); for i in $(seq 60); do curl -fs http://127.0.0.1:$p/api/health && exit 0; sleep 1; done; exit 1'
       - name: Lepas
         run: docker exec srv bash -ec 'bash /src/install.sh --uninstall; if systemctl is-active -q flow-web; then exit 1; fi; test -f /etc/netflow/netflow.env; test ! -e /opt/netflow'
       - name: Log bila gagal
         if: failure()
         run: |
+          tail -c 6000 /tmp/expect.log 2>/dev/null || true
+          docker exec srv systemctl --failed --no-pager || true
           docker exec srv journalctl -u flow-collector -u flow-web -u nginx -u clickhouse-server -n 80 --no-pager || true
           docker exec srv tail -40 /var/log/clickhouse-server/clickhouse-server.err.log || true

@@ -391,8 +391,7 @@ EOF
   chmod 640 /etc/clickhouse-server/users.d/netflow.xml
   systemctl enable -q clickhouse-server
   if ((fresh)); then systemctl restart clickhouse-server; else systemctl start clickhouse-server; fi
-  local i
-  for i in {1..60}; do
+  for _ in {1..60}; do
     if curl -fs -o /dev/null -H 'X-ClickHouse-User: netflow' -H "X-ClickHouse-Key: $pass" 'http://127.0.0.1:8123/?query=SELECT%201'; then return 0; fi
     sleep 1
   done
