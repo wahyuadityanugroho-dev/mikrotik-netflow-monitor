@@ -22,14 +22,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user >/dev/null
           curl -fsSL https://packages.clickhouse.com/deb/dists/stable/main/binary-amd64/Packages.gz | gunzip >packages
           get() { # awalan versi
             f=$(grep -o "pool/.*/clickhouse-common-static_$1[0-9.]*_amd64.deb" packages | sort -V | tail -1); echo "$f"
             curl -fsSL -o "$1.deb" "https://packages.clickhouse.com/deb/$f"; dpkg-deb -x "$1.deb" "$1"
           }
           get 26.3. & get 26.12. & wait
-          run() { timeout 240 qemu-x86_64-static -cpu Westmere "$1/usr/bin/clickhouse" local -q "SELECT version(), sum(number) FROM numbers(100000)"; }
+          run() { timeout 240 qemu-x86_64 -cpu Westmere "$1/usr/bin/clickhouse" local -q "SELECT version(), sum(number) FROM numbers(100000)"; }
           run 26.3. | grep 4999950000
           if run 26.12.; then echo "26.12 ternyata berjalan tanpa AVX2"; exit 1; else echo "26.12 gagal tanpa AVX2 (kode $?), sesuai dugaan"; fi
 

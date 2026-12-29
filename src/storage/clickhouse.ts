@@ -76,7 +76,8 @@ export class ClickHouseStorage implements Storage {
   }
 
   async saveExporters(rows: ExporterRow[]): Promise<void> {
-    const updated_at = Date.now() / 1000;
+    // Teks, bukan angka: ClickHouse 26.3 menolak angka pecahan untuk DateTime64.
+    const updated_at = new Date().toISOString().replace('T', ' ').slice(0, -1);
     await this.client.insert({
       table: 'exporters',
       format: 'JSONEachRow',
