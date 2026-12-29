@@ -22,7 +22,8 @@ echo "terkirim=$sent tersimpan=$stored"
 web /api/exporters | node -e 'const l=JSON.parse(require("fs").readFileSync(0));console.log(l);if(l[0].status!=="online"||l[0].parse_errors)process.exit(1)'
 for r in 15m 1h 6h 24h 7d; do web "/api/overview?range=$r" >/dev/null; web "/api/platforms?range=$r" >/dev/null; done
 web /noc | grep '<title>'
-timeout 8 curl -skN -u "$login" "$url/api/live" | grep -m1 '^data:'
+live=$(timeout 8 curl -skN -u "$login" "$url/api/live" || true)
+grep -m1 '^data:' <<<"$live"
 [[ $(code "$url/") == 401 ]]
 [[ $(code -u "$2:salah-semua" "$url/api/exporters") == 401 ]]
 [[ $(code "$url/api/health") == 200 && $(code "$url/manifest.webmanifest") == 200 && $(code "$url/icons/icon-192.png") == 200 ]]

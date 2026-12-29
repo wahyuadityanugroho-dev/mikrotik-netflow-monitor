@@ -53,6 +53,6 @@ set timeout 600
 answer {Semua sudah benar} ""
 expect { "Dashboard    https://netflow.kantor.lan" {} timeout { exit 1 } eof { exit 1 } }
 answer {apakah flow sudah masuk} "y"
-expect { "Flow diterima dari: 127.0.0.1" {} "Belum ada flow" { exit 1 } timeout { exit 1 } eof { exit 1 } }
+expect { "Flow diterima dari: 127.0.0.1" {} -re {(Belum ada flow|tidak bisa dibaca)[^\n]*\n} { exit 1 } timeout { exit 1 } eof { exit 1 } }
 expect eof
 exit [lindex [wait] 3]

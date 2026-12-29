@@ -557,7 +557,6 @@ EOF
 }
 
 wait_healthy() {
-  local i
   for _ in {1..45}; do
     if systemctl is-active -q flow-collector && systemctl is-active -q flow-web \
       && curl -fs -o /dev/null "http://127.0.0.1:$WEB_PORT/api/health" \
@@ -730,7 +729,14 @@ check_flow() {
   local out
   printf '    Menunggu flow, paling lama 90 detik'
   for _ in {1..30}; do
-    out=$(printf 'user = "%s:%s"\n' "$LOGIN_USER" "$(sed 's/[\\"]/\\&/g' <<<"$LOGIN_PASSWORD")" | curl -fs -K - "http://127.0.0.1:$WEB_PORT/api/exporters" || true)
+    out=$(printf 'user = "%s:%s"\n' "$LOGIN_USER" "$(sed 's/[\\"]/\\&/g' <<<"$LOGIN_PASSWORD")" | curl -sS -m 10 -K - -w '\nHTTP %{http_code}' "http://127.0.0.1:$WEB_PORT/api/exporters" 2>&1 || true)
+    # Bedakan dashboard yang bermasalah dari router yang memang belum mengirim.
+    if [[ $out != *$'\n'"HTTP 200" ]]; then
+      printf '\n'
+      note "Dashboard tidak bisa dibaca, jadi flow belum dapat diperiksa: $(tail -c 300 <<<"$out")"
+      note "Lihat penyebabnya: journalctl -u flow-web -n 50"
+      return 0
+    fi
     if [[ $out == *'"status":"online"'* ]]; then
       printf '\n\033[1;32m    Flow diterima dari: %s\033[0m\n' "$(grep -o '"exporter":"[^"]*"' <<<"$out" | cut -d'"' -f4 | paste -sd' ')"
       return 0
@@ -738,7 +744,8 @@ check_flow() {
     printf .; sleep 3
   done
   printf '\n'
-  note "Belum ada flow. Periksa berurutan:"
+  note "Belum ada flow. Jawaban terakhir dashboard: $(head -c 300 <<<"$out")"
+  note "Periksa berurutan:"
   note "1. Di MikroTik: /ip traffic-flow target print (dst-address dan port harus benar)"
   note "2. Di server ini: sudo tcpdump -ni any udp port $UDP_PORT -c 5"
   note "3. IP yang terlihat di tcpdump harus sama dengan IP MikroTik yang Anda isi: ${ROUTER_IPS:-semua}"
