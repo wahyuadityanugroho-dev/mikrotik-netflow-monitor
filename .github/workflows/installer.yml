@@ -16,24 +16,46 @@ jobs:
       - uses: actions/checkout@v4
       - run: shellcheck -S warning install.sh .github/verify-install.sh
 
-  cpu-lama:
-    name: ClickHouse 26.3 berjalan tanpa AVX2
+  vm-cpu-lama:
+    name: Ubuntu 20.04 di VM dengan CPU generik (tanpa AVX2)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
-      - run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user >/dev/null
-          curl -fsSL https://packages.clickhouse.com/deb/dists/stable/main/binary-amd64/Packages.gz | gunzip >packages
-          get() { # awalan versi
-            f=$(grep -o "pool/.*/clickhouse-common-static_$1[0-9.]*_amd64.deb" packages | sort -V | tail -1); echo "$f"
-            curl -fsSL -o "$1.deb" "https://packages.clickhouse.com/deb/$f"; dpkg-deb -x "$1.deb" "$1"
-          }
-          get 26.3. & get 26.12. & wait
-          # Pakai pustaka Ubuntu 20.04: glibc di mesin uji sendiri sudah mewajibkan AVX2.
-          mkdir focal && docker export "$(docker create ubuntu:20.04)" | tar -xf - -C focal --exclude="dev/*"
-          run() { timeout 240 qemu-x86_64 -L "$PWD/focal" -cpu "$2" "$1/usr/bin/clickhouse" local -q "SELECT version(), sum(number) FROM numbers(100000)"; }
-          for cpu in Westmere IvyBridge; do run 26.3. $cpu | grep 4999950000; done
-          if run 26.12. IvyBridge; then echo "26.12 ternyata berjalan tanpa AVX2"; exit 1; else echo "26.12 IvyBridge gagal tanpa AVX2 (kode $?), sesuai dugaan"; fi
+      - uses: actions/checkout@v4
+      - name: Nyalakan VM
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils >/dev/null 2>&1
+          sudo chmod 666 /dev/kvm
+          curl -fsSL --retry 5 -o disk.img https://cloud-images.ubuntu.com/releases/focal/release/ubuntu-20.04-server-cloudimg-amd64.img
+          qemu-img resize -q disk.img 16G
+          ssh-keygen -q -t ed25519 -N '' -f key
+          printf '#cloud-config\ndisable_root: false\nssh_authorized_keys: ["%s"]\nusers:\n  - name: root\n    ssh_authorized_keys: ["%s"]\n' "$(cat key.pub)" "$(cat key.pub)" >user-data
+          cloud-localds seed.img user-data
+          # Sama dengan VM Proxmox bertipe x86-64-v2: SSE4.2 dan popcnt ada, AVX tidak.
+          qemu-system-x86_64 -enable-kvm -cpu qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt,+cx16 -smp 4 -m 6G -display none -daemonize \
+            -drive file=disk.img,if=virtio -drive file=seed.img,if=virtio,format=raw \
+            -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22 -serial file:serial.log
+          printf 'ssh -i %s/key -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 root@127.0.0.1 "$@"\n' "$PWD" >vm; chmod +x vm
+          for i in $(seq 60); do ./vm true 2>/dev/null && break; sleep 3; done
+          ./vm 'grep -m1 "model name" /proc/cpuinfo; ! grep -qwE "avx|avx2" /proc/cpuinfo; cloud-init status --wait >/dev/null; systemctl stop unattended-upgrades apt-daily.timer apt-daily-upgrade.timer; true'
+          tar -czf - --exclude=disk.img --exclude=seed.img --exclude=.git . | ./vm 'mkdir -p /src && tar -xzf - -C /src'
+      - name: Installer lama gagal di ClickHouse
+        run: |
+          if ./vm 'curl -fsSL https://raw.githubusercontent.com/wahyuadityanugroho-dev/mikrotik-netflow-monitor/ed07fd9dc26c96cc40d7aca4fdf7d0e49c386ca2/install.sh | ACCESS=aapanel ROUTER_IPS=127.0.0.1 DB=clickhouse REF=ed07fd9dc26c96cc40d7aca4fdf7d0e49c386ca2 bash' >old.log 2>&1; then echo "tidak gagal"; exit 1; fi
+          tail -6 old.log; grep -q 'Sub-process /usr/bin/dpkg returned an error code' old.log
+          ./vm "dpkg-query -W -f '\${Package} \${Status}\n' clickhouse-server clickhouse-common-static; clickhouse --version; true" 2>&1
+      - name: Installer baru memulihkan dan memasang
+        run: |
+          ./vm 'ACCESS=aapanel ROUTER_IPS=127.0.0.1 bash /src/install.sh </dev/null'
+          ./vm 'clickhouse-server --version; test -f /etc/clickhouse-server/users.d/netflow-default.xml; bash /src/.github/verify-install.sh http://127.0.0.1:3055 noc "$(sed -n "s/^Password: //p" /root/netflow-login.txt)"'
+      - name: Tetap berjalan setelah reboot dan apt upgrade
+        run: |
+          ./vm 'apt-get -s dist-upgrade | grep "^Inst clickhouse" && exit 1; systemctl reboot' || true
+          sleep 20; for i in $(seq 40); do ./vm true 2>/dev/null && break; sleep 3; done
+          ./vm 'for i in $(seq 60); do curl -fs http://127.0.0.1:3055/api/health && exit 0; sleep 1; done; exit 1'
+      - name: Log bila gagal
+        if: failure()
+        run: ./vm 'journalctl -u clickhouse-server -u flow-collector -u flow-web -n 40 --no-pager; tail -20 /var/log/clickhouse-server/clickhouse-server.err.log' || tail -40 serial.log
 
   install:
     runs-on: ubuntu-latest
@@ -43,10 +65,9 @@ jobs:
       matrix:
         include:
           - { ubuntu: '20.04', db: clickhouse, access: interaktif }
-          - { ubuntu: '20.04', db: clickhouse, access: aapanel, cpu: tanpa AVX2 }
           - { ubuntu: '20.04', db: sqlite, access: direct }
           - { ubuntu: '24.04', db: clickhouse, access: aapanel }
-    name: Ubuntu ${{ matrix.ubuntu }}, ${{ matrix.db }}, ${{ matrix.access }} ${{ matrix.cpu }}
+    name: Ubuntu ${{ matrix.ubuntu }}, ${{ matrix.db }}, ${{ matrix.access }}
     steps:
       - uses: actions/checkout@v4
       - name: Siapkan server uji dengan systemd
@@ -83,22 +104,12 @@ jobs:
           curl -fs -u operator:rahasia-kantor "http://$ip:3060/" | grep '<title>NOC Kantor</title>'
           docker run --rm curlimages/curl -s -o /dev/null -w '%{http_code}' -u operator:rahasia-kantor "http://$ip:3060/api/health" | grep -x 403
 
-      - name: Pulih dari pemasangan ClickHouse yang gagal, di prosesor tanpa AVX2
-        if: matrix.cpu
-        run: |
-          # Percobaan pertama: skrip pemasangan paket versi terbaru gagal, seperti di prosesor tanpa AVX2.
-          docker exec srv bash -c 'echo "echo Illegal instruction >&2; exit 1" >/etc/default/clickhouse'
-          if docker exec -e ACCESS=aapanel -e DB=clickhouse srv bash /src/install.sh >/tmp/first.log 2>&1; then exit 1; fi
-          tail -15 /tmp/first.log; grep -q 'Illegal instruction' /tmp/first.log
-          docker exec srv dpkg-query -W -f '${Package} ${Status}\n' clickhouse-server | grep -v 'ok installed'
-          docker exec srv bash -c 'rm /etc/default/clickhouse; sed "s/ avx2//g" /proc/cpuinfo >/root/cpuinfo; mount --bind /root/cpuinfo /proc/cpuinfo; ! grep -qw avx2 /proc/cpuinfo'
       - name: Pasang tanpa pertanyaan
         if: matrix.access != 'interaktif'
         run: docker exec -e ACCESS=${{ matrix.access }} -e ROUTER_IPS=127.0.0.1 -e DB=${{ matrix.db }} srv bash /src/install.sh
       - name: Periksa hasil
         if: matrix.access != 'interaktif'
         run: |
-          if [ -n "${{ matrix.cpu }}" ]; then docker exec srv clickhouse-server --version | grep -F ' 26.3.'; docker exec srv test -f /etc/clickhouse-server/users.d/netflow-default.xml; fi
           pass=$(docker exec srv sed -n 's/^Password: //p' /root/netflow-login.txt)
           ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' srv)
           if [ ${{ matrix.access }} = direct ]; then
